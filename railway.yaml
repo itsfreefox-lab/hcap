@@ -1,0 +1,5 @@
+services:
+  - name: hcaptcha-solver
+    dockerfilePath: ./Dockerfile
+    healthcheckPath: /health
+    healthcheckPort: 10000

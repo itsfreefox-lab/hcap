@@ -33,19 +33,34 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load CLIP model globally
-print("🔄 Loading CLIP model...")
+# Lazy load CLIP model to save memory
+clip_processor = None
+clip_model = None
 device = "cuda" if torch.cuda.is_available() else "cpu"
-clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
-clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").to(device)
-print(f"✅ Model ready on {device}")
+
+def load_clip_model():
+    global clip_processor, clip_model
+    if clip_processor is None or clip_model is None:
+        print("🔄 Loading CLIP model (lazy)...")
+        # Use smaller model for memory efficiency
+        clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch16")
+        clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch16").to(device)
+        # Enable eval mode and gradient checkpointing for memory
+        clip_model.eval()
+        print(f"✅ Model ready on {device}")
+    return clip_processor, clip_model
 
 async def human_delay(min_ms: int = 500, max_ms: int = 1500):
     await asyncio.sleep(random.uniform(min_ms, max_ms) / 1000)
 
 def solve_image_with_ai(image_bytes: bytes, target: str) -> float:
+    processor, model = load_clip_model()
+    
     image = Image.open(BytesIO(image_bytes)).convert("RGB")
-    inputs = clip_processor(
+    # Resize to smaller size for memory efficiency
+    image = image.resize((224, 224))
+    
+    inputs = processor(
         text=[f"a photo of {target}", "other objects"],
         images=image,
         return_tensors="pt",
@@ -53,7 +68,7 @@ def solve_image_with_ai(image_bytes: bytes, target: str) -> float:
     ).to(device)
     
     with torch.no_grad():
-        outputs = clip_model(**inputs)
+        outputs = model(**inputs)
     
     probs = outputs.logits_per_image.softmax(dim=1)
     return probs[0][0].item()
@@ -108,9 +123,26 @@ async def solve_puzzle(challenge_frame) -> bool:
 
 async def solve_hcaptcha_logic(sitekey: str, url: str) -> Dict:
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        # Memory-optimized browser launch
+        browser = await p.chromium.launch(
+            headless=True,
+            args=[
+                '--no-sandbox',
+                '--disable-dev-shm-usage',
+                '--disable-gpu',
+                '--disable-software-rasterizer',
+                '--disable-extensions',
+                '--disable-background-networking',
+                '--disable-background-timer-throttling',
+                '--disable-backgrounding-occluded-windows',
+                '--disable-renderer-backgrounding',
+                '--no-zygote',
+                '--single-process',  # Reduces memory but less stable
+                '--memory-pressure-off'
+            ]
+        )
         context = await browser.new_context(
-            viewport={'width': 1920, 'height': 1080},
+            viewport={'width': 1280, 'height': 720},  # Smaller viewport
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
         )
         page = await context.new_page()

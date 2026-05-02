@@ -2,6 +2,10 @@ FROM mcr.microsoft.com/playwright/python:v1.40.0-jammy
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
+ENV PYTORCH_NO_CUDA_MEMORY_CACHING=1
+ENV OMP_NUM_THREADS=1
+ENV MKL_NUM_THREADS=1
+ENV TRANSFORMERS_CACHE=/tmp/transformers_cache
 
 # Install additional system dependencies for OpenCV and other tools
 RUN apt-get update && apt-get install -y \
